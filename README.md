@@ -37,12 +37,29 @@ Everything above is public, documented protocol. No private SDKs, no cloud, no a
 - Playback controls: pause / stop / seek ±30 s
 - ~1 MB APK, zero third-party dependencies
 
+## Download
+
+Every release ships three files ([latest release](https://github.com/weiw0923/ScreenShare/releases/latest)):
+
+| Asset | For |
+|---|---|
+| `ScreenShareAndroid-v<version>.apk` | 手机发送端 |
+| `ScreenShareTV-v<version>.apk` | TV 接收端（启动时自动检查更新） |
+| `latest.json` | 更新清单，含 sha256 |
+
+The TV app reads `https://github.com/weiw0923/ScreenShare/releases/latest/download/latest.json`
+(static asset, no GitHub API rate limit).
+
 ## Build
 
 ```bash
-cd sender
-gradle assembleRelease        # Android Gradle Plugin 8.5.2, JDK 17, compileSdk 34
+cd sender  && ./gradlew assembleRelease     # 手机端
+cd tv      && ./gradlew assembleRelease     # TV 端
 ```
+
+- Android Gradle Plugin 8.5.2, JDK 17+, compileSdk 34, Gradle wrapper 8.7
+- Release signing: see [docs/release.md](docs/release.md) (keystore is never committed)
+- CI: `.github/workflows/ci.yml` builds both modules on every push; `release.yml` publishes on `v*` tags
 
 ## Status
 

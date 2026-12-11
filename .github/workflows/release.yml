@@ -1,0 +1,115 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Version tag to build, e.g. v1.2.0 (builds artifacts only, no Release)'
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+  KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+  KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+  KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      code: ${{ steps.meta.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Resolve version + verify tag matches version.properties
+        id: meta
+        run: |
+          set -euo pipefail
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          bash tools/check-version.sh "$TAG"
+          VER="${TAG#v}"
+          CODE=$(grep -E '^versionCode=' version.properties | cut -d= -f2 | tr -d '[:space:]')
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+
+      - name: Fail if signing secrets are missing
+        run: |
+          test -n "${KEYSTORE_BASE64:-}" || { echo "KEYSTORE_BASE64 secret missing" >&2; exit 1; }
+          test -n "${KEYSTORE_PASSWORD:-}" || { echo "KEYSTORE_PASSWORD secret missing" >&2; exit 1; }
+
+      - name: Assemble sender
+        working-directory: sender
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Assemble tv
+        working-directory: tv
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Collect + rename APKs
+        id: apks
+        run: |
+          set -euo pipefail
+          VER="${{ steps.meta.outputs.version }}"
+          mkdir -p dist
+          cp sender/app/build/outputs/apk/release/app-release.apk "dist/ScreenShareAndroid-v$VER.apk"
+          cp tv/app/build/outputs/apk/release/app-release.apk     "dist/ScreenShareTV-v$VER.apk"
+          ls -l dist
+
+      - name: Verify APKs are signed with the release key (not debug)
+        run: |
+          set -euo pipefail
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          echo "using $APKSIGNER"
+          for f in dist/*.apk; do
+            echo "== $f"
+            "$APKSIGNER" verify --print-certs "$f" | tee /tmp/certs.txt
+            grep -q "CN=ScreenShare" /tmp/certs.txt || { echo "✗ $f 不是正式签名" >&2; exit 1; }
+            ! grep -q "CN=Android Debug" /tmp/certs.txt || { echo "✗ $f 仍是 debug 签名" >&2; exit 1; }
+          done
+
+      - name: Build latest.json manifest
+        run: |
+          set -euo pipefail
+          VER="${{ steps.meta.outputs.version }}"
+          CODE="${{ steps.meta.outputs.code }}"
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          python3 tools/make-manifest.py \
+            --version "$VER" --version-code "$CODE" \
+            --base-url "https://github.com/${{ github.repository }}/releases/download/$TAG" \
+            --asset "ScreenShareAndroid-v$VER.apk=dist/ScreenShareAndroid-v$VER.apk" \
+            --asset "ScreenShareTV-v$VER.apk=dist/ScreenShareTV-v$VER.apk" \
+            --notes "${RELEASE_NOTES:-}" \
+            --out dist/latest.json
+          cat dist/latest.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshare-${{ steps.meta.outputs.version }}
+          path: dist/*
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ github.ref_name }}"
+          gh release create "$TAG" dist/*.apk dist/latest.json \
+            --repo "${{ github.repository }}" \
+            --title "ScreenShare $TAG" \
+            --notes "见 assets：ScreenShareAndroid-v${{ steps.meta.outputs.version }}.apk（手机端）、ScreenShareTV-v${{ steps.meta.outputs.version }}.apk（TV 端）、latest.json（更新清单，含 sha256）。"
