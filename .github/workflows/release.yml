@@ -25,9 +25,10 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       code: ${{ steps.meta.outputs.code }}
     steps:
+      # tag push -> github.ref is the tag; workflow_dispatch -> github.ref is the branch.
+      # Never check out the `tag` input here: on manual runs it names an existing release
+      # commit that predates the current build scripts.
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
 
       - uses: actions/setup-java@v4
         with:
