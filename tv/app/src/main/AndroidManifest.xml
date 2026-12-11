@@ -16,6 +16,7 @@
     <application
         android:label="ScreenShare"
         android:icon="@mipmap/ic_launcher"
+        android:banner="@drawable/ss_banner"
         android:theme="@style/Theme.ScreenShare"
         android:usesCleartextTraffic="true">
         <activity

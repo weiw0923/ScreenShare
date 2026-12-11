@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.1.2] — 2026-12-11
+
+### Fixed
+- TV 端补上启动器宽幅横幅图（`android:banner` + `ss_banner.png`），之前在 Android TV
+  启动器里横幅位缺失，只能回退显示方形图标
+
+### Assets
+- `ScreenShareAndroid-v1.1.2.apk`
+- `ScreenShareTV-v1.1.2.apk`
+- `latest.json`
+
 ## [1.1.1] — 2026-12-11
 
 **破坏性变更（安装层面）**：改用正式签名密钥发布。debug 签名的旧版本无法覆盖升级，
